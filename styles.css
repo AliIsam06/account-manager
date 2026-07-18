@@ -180,9 +180,10 @@ svg { width: 20px; height: 20px; flex: none; }
   color: #fff;
   flex: none;
 }
-.service-logo svg { width: 22px; height: 22px; }
+.service-logo svg { width: 24px; height: 24px; }
 .service-logo.chatgpt { background: #10A37F; }
-.service-logo.netflix { background: #B1060F; }
+.service-logo.netflix { background: #E50914; }
+.service-logo.netflix svg { width: 20px; height: 20px; }
 .service-logo.shahid  { background: #0B7DB8; }
 
 .card-title { min-width: 0; flex: 1; }
