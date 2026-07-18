@@ -1,6 +1,13 @@
 /* Design system — generated with UI-UX Pro Max
    Style: minimal professional · Palette: professional blue + deal green
-   Type: Inter (Latin) / Noto Sans Arabic (RTL) */
+   Type: Inter (Latin) / Noto Sans Arabic (RTL)
+
+   The :root block below defines the design tokens (colours, radii, shadows,
+   spacing scale, fonts) as CSS custom properties. The rest of the file styles
+   components in terms of those tokens, so the whole look can be retuned from
+   one place. Logical properties (margin-inline, inset-inline-start, text-align:
+   start/end) are used throughout so the layout mirrors automatically in the
+   Arabic right-to-left direction. */
 
 :root {
   --color-primary: #2563EB;
