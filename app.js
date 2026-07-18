@@ -35,6 +35,7 @@ const I18N = {
     deleted: "Account deleted",
     copyEmail: "Copy email",
     copyPassword: "Copy password",
+    copyField: "Copy value",
     showPassword: "Show password",
     hidePassword: "Hide password",
     close: "Close",
@@ -42,6 +43,12 @@ const I18N = {
     summaryActive: "active",
     summaryExpired: "expired",
     langLabel: "عربي",
+    customLabel: "Additional fields",
+    addField: "Add field",
+    fieldNamePh: "Field name",
+    fieldValuePh: "Value",
+    removeField: "Remove field",
+    customHint: "Optional — e.g. Profile name, PIN, phone number. Both a name and a value are needed to save a field.",
   },
   ar: {
     appTitle: "مدير الحسابات",
@@ -80,6 +87,7 @@ const I18N = {
     deleted: "تم حذف الحساب",
     copyEmail: "نسخ البريد",
     copyPassword: "نسخ كلمة المرور",
+    copyField: "نسخ القيمة",
     showPassword: "إظهار كلمة المرور",
     hidePassword: "إخفاء كلمة المرور",
     close: "إغلاق",
@@ -87,6 +95,12 @@ const I18N = {
     summaryActive: "نشط",
     summaryExpired: "منتهي",
     langLabel: "EN",
+    customLabel: "حقول إضافية",
+    addField: "إضافة حقل",
+    fieldNamePh: "اسم الحقل",
+    fieldValuePh: "القيمة",
+    removeField: "حذف الحقل",
+    customHint: "اختياري — مثل: اسم الملف الشخصي، رقم PIN، رقم الهاتف. يلزم إدخال الاسم والقيمة معاً لحفظ الحقل.",
   },
 };
 
@@ -111,6 +125,8 @@ const ICONS = {
   eyeOpen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></svg>',
   eyeClosed: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/><path d="M4 4l16 16"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0-1 13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L6 7"/></svg>',
+  field: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 };
 
 /* ============================== State ============================== */
@@ -195,6 +211,8 @@ const els = {
   emailInput: document.getElementById("emailInput"),
   passwordInput: document.getElementById("passwordInput"),
   expiryInput: document.getElementById("expiryInput"),
+  customFields: document.getElementById("customFields"),
+  addFieldBtn: document.getElementById("addFieldBtn"),
   emailError: document.getElementById("emailError"),
   passwordError: document.getElementById("passwordError"),
   addBtn: document.getElementById("addBtn"),
@@ -261,6 +279,16 @@ function buildCard(account) {
 
   const isRevealed = revealed.has(account.id);
 
+  const customRows = (account.fields ?? []).map((f, i) => `
+      <div class="row">
+        ${ICONS.field}
+        <div class="row-body">
+          <p class="row-label auto">${escapeHTML(f.label)}</p>
+          <p class="row-value auto">${escapeHTML(f.value)}</p>
+        </div>
+        <button class="icon-btn" data-action="copy-field" data-index="${i}" aria-label="${t("copyField")}">${ICONS.copy}</button>
+      </div>`).join("");
+
   card.innerHTML = `
     <div class="card-head">
       <div class="service-logo ${account.type}">${SERVICE_ICONS[account.type] ?? ICONS.tag}</div>
@@ -293,7 +321,7 @@ function buildCard(account) {
           <p class="row-label">${t("expiryRow")}</p>
           <p class="row-value">${formatDate(account.expiry)}</p>
         </div>
-      </div>
+      </div>${customRows}
     </div>
     <div class="card-foot">
       <button class="delete-btn" data-action="delete">${ICONS.trash}<span>${t("delete")}</span></button>
@@ -336,6 +364,11 @@ els.cards.addEventListener("click", async e => {
     case "copy-password":
       await copyText(account.password);
       break;
+    case "copy-field": {
+      const field = account.fields?.[Number(btn.dataset.index)];
+      if (field) await copyText(field.value);
+      break;
+    }
     case "toggle-password":
       revealed.has(account.id) ? revealed.delete(account.id) : revealed.add(account.id);
       render();
@@ -381,6 +414,7 @@ async function copyText(text) {
 
 els.addBtn.addEventListener("click", () => {
   els.form.reset();
+  els.customFields.innerHTML = "";
   els.emailInput.classList.remove("invalid");
   els.passwordInput.classList.remove("invalid");
   els.emailError.hidden = true;
@@ -388,6 +422,25 @@ els.addBtn.addEventListener("click", () => {
   setPasswordVisible(false);
   els.expiryInput.min = toISODate(todayStart());
   els.dialog.showModal();
+});
+
+function addCustomFieldRow() {
+  const row = document.createElement("div");
+  row.className = "custom-row";
+  row.innerHTML = `
+    <input class="cf-name" type="text" dir="auto" autocomplete="off" data-i18n-ph="fieldNamePh" placeholder="${t("fieldNamePh")}">
+    <input class="cf-value" type="text" dir="auto" autocomplete="off" data-i18n-ph="fieldValuePh" placeholder="${t("fieldValuePh")}">
+    <button type="button" class="icon-btn cf-remove" aria-label="${t("removeField")}">${ICONS.x}</button>
+  `;
+  els.customFields.appendChild(row);
+  row.querySelector(".cf-name").focus();
+}
+
+els.addFieldBtn.addEventListener("click", addCustomFieldRow);
+
+els.customFields.addEventListener("click", e => {
+  const remove = e.target.closest(".cf-remove");
+  if (remove) remove.closest(".custom-row").remove();
 });
 
 els.cancelBtn.addEventListener("click", () => els.dialog.close());
@@ -427,12 +480,20 @@ els.form.addEventListener("submit", e => {
 
   const expiry = els.expiryInput.value || toISODate(plusDays(todayStart(), 30));
 
+  const fields = [...els.customFields.querySelectorAll(".custom-row")]
+    .map(row => ({
+      label: row.querySelector(".cf-name").value.trim(),
+      value: row.querySelector(".cf-value").value.trim(),
+    }))
+    .filter(f => f.label && f.value);
+
   accounts.push({
     id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
     type: els.typeInput.value,
     email,
     password,
     expiry,
+    fields,
     createdAt: toISODate(todayStart()),
   });
 

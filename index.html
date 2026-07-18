@@ -106,6 +106,18 @@
         <p class="field-hint" data-i18n="expiryHint">Optional — if left empty, it will be set to 30 days from today.</p>
       </div>
 
+      <div class="field">
+        <label data-i18n="customLabel">Additional fields</label>
+        <div id="customFields" class="custom-fields"></div>
+        <button type="button" id="addFieldBtn" class="add-field-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          <span data-i18n="addField">Add field</span>
+        </button>
+        <p class="field-hint" data-i18n="customHint">Optional — e.g. Profile name, PIN, phone number. Both a name and a value are needed to save a field.</p>
+      </div>
+
       <div class="dialog-actions">
         <button type="button" id="cancelBtn" class="btn btn-ghost" data-i18n="cancel">Cancel</button>
         <button type="submit" class="btn btn-primary" data-i18n="save">Save Account</button>

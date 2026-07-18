@@ -223,6 +223,7 @@ svg { width: 20px; height: 20px; flex: none; }
   unicode-bidi: isolate;
 }
 html[dir="rtl"] .row-value.ltr { text-align: right; }
+.row-label.auto, .row-value.auto { unicode-bidi: plaintext; }
 .row .icon-btn { width: 34px; height: 34px; }
 
 .card-foot {
@@ -303,6 +304,33 @@ html[dir="rtl"] .row-value.ltr { text-align: right; }
 
 #emailInput, #passwordInput { direction: ltr; text-align: start; }
 html[dir="rtl"] #emailInput, html[dir="rtl"] #passwordInput { text-align: right; }
+
+/* Custom fields in the form */
+.custom-fields { display: flex; flex-direction: column; gap: var(--space-2); }
+.custom-fields:empty { display: none; }
+.custom-row { display: flex; align-items: center; gap: var(--space-2); }
+.custom-row .cf-name  { flex: 0 0 38%; min-width: 0; }
+.custom-row .cf-value { flex: 1 1 auto; min-width: 0; }
+.custom-row .cf-remove { flex: none; width: 40px; height: 40px; color: var(--color-muted-text); }
+.custom-row .cf-remove:hover { background: var(--color-danger-bg); color: var(--color-destructive); }
+
+.add-field-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+  background: transparent;
+  border: 1px dashed #CBD5E1;
+  color: var(--color-primary);
+  font-weight: 600;
+  font-size: .875rem;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  min-height: 40px;
+  transition: background-color .18s ease, border-color .18s ease;
+}
+.add-field-btn:hover { background: var(--color-muted); border-color: var(--color-primary); }
+.add-field-btn svg { width: 16px; height: 16px; }
 
 .dialog-actions {
   display: flex;
