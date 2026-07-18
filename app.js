@@ -29,6 +29,10 @@ const I18N = {
     expired: "Expired",
     daysLeft: n => (n === 1 ? "1 day left" : `${n} days left`),
     delete: "Delete",
+    edit: "Edit",
+    editTitle: "Edit Account",
+    saveEdit: "Save changes",
+    updated: "Account updated",
     confirmDelete: "Confirm?",
     copied: "Copied to clipboard",
     saved: "Account saved",
@@ -81,6 +85,10 @@ const I18N = {
       return `متبقٍ ${n} يوماً`;
     },
     delete: "حذف",
+    edit: "تعديل",
+    editTitle: "تعديل الحساب",
+    saveEdit: "حفظ التغييرات",
+    updated: "تم تحديث الحساب",
     confirmDelete: "تأكيد؟",
     copied: "تم النسخ",
     saved: "تم حفظ الحساب",
@@ -129,6 +137,7 @@ const ICONS = {
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0-1 13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L6 7"/></svg>',
   field: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
 };
 
 /* ============================== State ============================== */
@@ -139,6 +148,7 @@ const LANG_KEY = "accounts.lang";
 let lang = localStorage.getItem(LANG_KEY) || "en";
 let accounts = loadAccounts();
 const revealed = new Set();
+let editingId = null;
 
 function loadAccounts() {
   try {
@@ -223,6 +233,8 @@ const els = {
   peekBtn: document.getElementById("peekBtn"),
   langToggle: document.getElementById("langToggle"),
   langLabel: document.getElementById("langLabel"),
+  dialogTitle: document.getElementById("dialogTitle"),
+  saveBtn: document.getElementById("saveBtn"),
   toast: document.getElementById("toast"),
 };
 
@@ -243,7 +255,13 @@ function applyLang() {
   els.closeDialog.setAttribute("aria-label", t("close"));
   els.peekBtn.setAttribute("aria-label", t("showPassword"));
 
+  setDialogLabels();
   render();
+}
+
+function setDialogLabels() {
+  els.dialogTitle.textContent = editingId ? t("editTitle") : t("formTitle");
+  els.saveBtn.textContent = editingId ? t("saveEdit") : t("save");
 }
 
 function render() {
@@ -326,6 +344,7 @@ function buildCard(account) {
       </div>${customRows}
     </div>
     <div class="card-foot">
+      <button class="edit-btn" data-action="edit">${ICONS.edit}<span>${t("edit")}</span></button>
       <button class="delete-btn" data-action="delete">${ICONS.trash}<span>${t("delete")}</span></button>
     </div>
   `;
@@ -375,6 +394,9 @@ els.cards.addEventListener("click", async e => {
       revealed.has(account.id) ? revealed.delete(account.id) : revealed.add(account.id);
       render();
       break;
+    case "edit":
+      openDialogForEdit(account);
+      break;
     case "delete":
       if (btn.classList.contains("confirm")) {
         accounts = accounts.filter(a => a.id !== account.id);
@@ -414,7 +436,7 @@ async function copyText(text) {
 
 /* ============================== Dialog / form ============================== */
 
-els.addBtn.addEventListener("click", () => {
+function resetForm() {
   els.form.reset();
   els.customFields.innerHTML = "";
   els.emailInput.classList.remove("invalid");
@@ -422,11 +444,32 @@ els.addBtn.addEventListener("click", () => {
   els.emailError.hidden = true;
   els.passwordError.hidden = true;
   setPasswordVisible(false);
+}
+
+els.addBtn.addEventListener("click", () => {
+  editingId = null;
+  resetForm();
   els.expiryInput.min = toISODate(todayStart());
+  setDialogLabels();
   els.dialog.showModal();
 });
 
-function addCustomFieldRow() {
+function openDialogForEdit(account) {
+  editingId = account.id;
+  resetForm();
+  // An existing account may already be past its expiry, so don't clamp below it.
+  const todayISO = toISODate(todayStart());
+  els.expiryInput.min = account.expiry < todayISO ? account.expiry : todayISO;
+  els.typeInput.value = account.type;
+  els.emailInput.value = account.email;
+  els.passwordInput.value = account.password;
+  els.expiryInput.value = account.expiry;
+  (account.fields ?? []).forEach(f => addCustomFieldRow(f.label, f.value, false));
+  setDialogLabels();
+  els.dialog.showModal();
+}
+
+function addCustomFieldRow(label = "", value = "", focus = true) {
   const row = document.createElement("div");
   row.className = "custom-row";
   row.innerHTML = `
@@ -435,10 +478,12 @@ function addCustomFieldRow() {
     <button type="button" class="icon-btn cf-remove" aria-label="${t("removeField")}">${ICONS.x}</button>
   `;
   els.customFields.appendChild(row);
-  row.querySelector(".cf-name").focus();
+  row.querySelector(".cf-name").value = label;
+  row.querySelector(".cf-value").value = value;
+  if (focus) row.querySelector(".cf-name").focus();
 }
 
-els.addFieldBtn.addEventListener("click", addCustomFieldRow);
+els.addFieldBtn.addEventListener("click", () => addCustomFieldRow());
 
 els.customFields.addEventListener("click", e => {
   const remove = e.target.closest(".cf-remove");
@@ -451,6 +496,8 @@ els.closeDialog.addEventListener("click", () => els.dialog.close());
 els.dialog.addEventListener("click", e => {
   if (e.target === els.dialog) els.dialog.close();
 });
+
+els.dialog.addEventListener("close", () => { editingId = null; });
 
 function setPasswordVisible(visible) {
   els.passwordInput.type = visible ? "text" : "password";
@@ -489,20 +536,33 @@ els.form.addEventListener("submit", e => {
     }))
     .filter(f => f.label && f.value);
 
-  accounts.push({
-    id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
-    type: els.typeInput.value,
-    email,
-    password,
-    expiry,
-    fields,
-    createdAt: toISODate(todayStart()),
-  });
+  if (editingId) {
+    const account = accounts.find(a => a.id === editingId);
+    if (account) {
+      account.type = els.typeInput.value;
+      account.email = email;
+      account.password = password;
+      account.expiry = expiry;
+      account.fields = fields;
+    }
+  } else {
+    accounts.push({
+      id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
+      type: els.typeInput.value,
+      email,
+      password,
+      expiry,
+      fields,
+      createdAt: toISODate(todayStart()),
+    });
+  }
 
+  const wasEditing = editingId !== null;
+  editingId = null;
   saveAccounts();
   els.dialog.close();
   render();
-  showToast(t("saved"));
+  showToast(t(wasEditing ? "updated" : "saved"));
 });
 
 /* ============================== Language toggle ============================== */
