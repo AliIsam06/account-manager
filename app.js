@@ -1,130 +1,37 @@
 "use strict";
 
 /*
- * Account Manager — a small, dependency-free app for storing subscription
- * accounts (ChatGPT / Netflix / Shahid VIP) with their email, password and
- * expiry date. Everything runs in the browser; accounts are saved to
- * localStorage and never sent anywhere. The UI is bilingual (English / Arabic)
- * and mirrors to a right-to-left layout when Arabic is selected.
+ * Account Manager — a small, dependency-free app with two lists:
+ *   - Subscriptions: paid services (ChatGPT / Netflix / Shahid VIP) with their
+ *     email, password and expiry date.
+ *   - Accounts: accounts you've created anywhere, with their email, password
+ *     and any custom fields or on/off toggles you add.
+ * Everything runs in the browser. Both lists are saved to localStorage and
+ * never sent anywhere. A service worker (sw.js) caches the app so it opens and
+ * works with no internet. Each list can be exported to and imported from CSV,
+ * which doubles as a backup.
  */
 
-/* ============================== i18n ============================== */
-// Every piece of visible text lives here, keyed by language. The t() helper
-// looks a key up in the current language. Most values are strings; a few
-// (like daysLeft) are functions that build a string from a number so the
-// wording can follow each language's grammar.
-const I18N = {
-  en: {
-    appTitle: "Account Manager",
-    addAccount: "Add Account",
-    formTitle: "New Account",
-    typeLabel: "Account type",
-    emailLabel: "Email",
-    emailPh: "name@example.com",
-    emailError: "Please enter a valid email.",
-    passwordLabel: "Password",
-    passwordPh: "••••••••",
-    passwordError: "Password is required.",
-    expiryLabel: "Expiration date",
-    expiryHint: "Optional — if left empty, it will be set to 30 days from today.",
-    cancel: "Cancel",
-    save: "Save Account",
-    emptyTitle: "No accounts yet",
-    emptyHint: "Click “Add Account” to save your first account.",
-    typeRow: "Account type",
-    emailRow: "Email",
-    passwordRow: "Password",
-    expiryRow: "Expires on",
-    active: "Active",
-    expiringSoon: "Expires soon",
-    expired: "Expired",
-    daysLeft: n => (n === 1 ? "1 day left" : `${n} days left`),
-    delete: "Delete",
-    edit: "Edit",
-    editTitle: "Edit Account",
-    saveEdit: "Save changes",
-    updated: "Account updated",
-    confirmDelete: "Confirm?",
-    copied: "Copied to clipboard",
-    saved: "Account saved",
-    deleted: "Account deleted",
-    copyEmail: "Copy email",
-    copyPassword: "Copy password",
-    copyField: "Copy value",
-    showPassword: "Show password",
-    hidePassword: "Hide password",
-    close: "Close",
-    switchLang: "التبديل إلى العربية",
-    summaryActive: "active",
-    summaryExpired: "expired",
-    langLabel: "عربي",
-    customLabel: "Additional fields",
-    addField: "Add field",
-    fieldNamePh: "Field name",
-    fieldValuePh: "Value",
-    removeField: "Remove field",
-    customHint: "Optional — e.g. Profile name, PIN, phone number. Both a name and a value are needed to save a field.",
+/* ============================== Constants ============================== */
+
+// Wording that differs between the two lists.
+const MODES = {
+  subscriptions: {
+    noun: "Subscription",
+    plural: "subscriptions",
+    emptyTitle: "No subscriptions yet",
+    emptyHint: "Add your first subscription, or import a CSV file.",
   },
-  ar: {
-    appTitle: "مدير الحسابات",
-    addAccount: "إضافة حساب",
-    formTitle: "حساب جديد",
-    typeLabel: "نوع الحساب",
-    emailLabel: "البريد الإلكتروني",
-    emailPh: "name@example.com",
-    emailError: "يرجى إدخال بريد إلكتروني صحيح.",
-    passwordLabel: "كلمة المرور",
-    passwordPh: "••••••••",
-    passwordError: "كلمة المرور مطلوبة.",
-    expiryLabel: "تاريخ الانتهاء",
-    expiryHint: "اختياري — إذا تُرك فارغاً، يُحدَّد تلقائياً بعد 30 يوماً من اليوم.",
-    cancel: "إلغاء",
-    save: "حفظ الحساب",
-    emptyTitle: "لا توجد حسابات بعد",
-    emptyHint: "اضغط على «إضافة حساب» لحفظ أول حساب.",
-    typeRow: "نوع الحساب",
-    emailRow: "البريد الإلكتروني",
-    passwordRow: "كلمة المرور",
-    expiryRow: "ينتهي في",
-    active: "نشط",
-    expiringSoon: "ينتهي قريباً",
-    expired: "منتهي",
-    daysLeft: n => {
-      if (n === 1) return "متبقٍ يوم واحد";
-      if (n === 2) return "متبقٍ يومان";
-      if (n >= 3 && n <= 10) return `متبقٍ ${n} أيام`;
-      return `متبقٍ ${n} يوماً`;
-    },
-    delete: "حذف",
-    edit: "تعديل",
-    editTitle: "تعديل الحساب",
-    saveEdit: "حفظ التغييرات",
-    updated: "تم تحديث الحساب",
-    confirmDelete: "تأكيد؟",
-    copied: "تم النسخ",
-    saved: "تم حفظ الحساب",
-    deleted: "تم حذف الحساب",
-    copyEmail: "نسخ البريد",
-    copyPassword: "نسخ كلمة المرور",
-    copyField: "نسخ القيمة",
-    showPassword: "إظهار كلمة المرور",
-    hidePassword: "إخفاء كلمة المرور",
-    close: "إغلاق",
-    switchLang: "Switch to English",
-    summaryActive: "نشط",
-    summaryExpired: "منتهي",
-    langLabel: "EN",
-    customLabel: "حقول إضافية",
-    addField: "إضافة حقل",
-    fieldNamePh: "اسم الحقل",
-    fieldValuePh: "القيمة",
-    removeField: "حذف الحقل",
-    customHint: "اختياري — مثل: اسم الملف الشخصي، رقم PIN، رقم الهاتف. يلزم إدخال الاسم والقيمة معاً لحفظ الحقل.",
+  accounts: {
+    noun: "Account",
+    plural: "accounts",
+    emptyTitle: "No accounts yet",
+    emptyHint: "Add an account you've created, or import a CSV file.",
   },
 };
 
-// The account types offered in the dropdown. The key (e.g. "chatgpt") is what
-// gets stored on each account; the name is what the user sees on the card.
+// The services offered in the Subscriptions dropdown. The key (e.g. "chatgpt")
+// is what gets stored on each subscription; the name is what the user sees.
 const SERVICES = {
   chatgpt: { name: "ChatGPT" },
   netflix: { name: "Netflix" },
@@ -152,46 +59,76 @@ const ICONS = {
   eyeClosed: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/><path d="M4 4l16 16"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0-1 13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L6 7"/></svg>',
   field: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
+  toggle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="6"/><circle cx="16" cy="12" r="3"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
 };
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 /* ============================== State ============================== */
 
-// localStorage keys. Bumping the version suffix would start users fresh.
-const STORAGE_KEY = "accounts.v1";
-const LANG_KEY = "accounts.lang";
+// localStorage keys. "accounts.v1" predates the Accounts list: it has always
+// held the subscriptions, and keeps that name so saved subscriptions carry over.
+const STORAGE_KEYS = {
+  subscriptions: "accounts.v1",
+  accounts: "logins.v1",
+};
+const TAB_KEY = "ui.tab";
 
-let lang = localStorage.getItem(LANG_KEY) || "en"; // current UI language
-let accounts = loadAccounts();                     // the list shown on screen
-const revealed = new Set();                        // ids whose password is currently shown
-let editingId = null;                              // id being edited, or null when adding a new account
+// Leftover from the removed Arabic interface.
+localStorage.removeItem("accounts.lang");
 
-// Read the saved accounts from localStorage, tolerating missing/corrupt data.
-function loadAccounts() {
+const lists = {
+  subscriptions: loadList("subscriptions"),
+  accounts: loadList("accounts"),
+};
+let mode = localStorage.getItem(TAB_KEY) === "accounts" ? "accounts" : "subscriptions"; // the open tab
+const revealed = new Set(); // ids whose password is currently shown
+let editingId = null;       // id being edited, or null when adding
+
+// Read a saved list from localStorage, tolerating missing/corrupt data.
+function loadList(listMode) {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS[listMode]));
     return Array.isArray(raw) ? raw : [];
   } catch {
     return [];
   }
 }
 
-// Persist the current accounts array. Called after every add/edit/delete.
-function saveAccounts() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(accounts));
+// Persist one list. Called after every change.
+function saveList(listMode = mode) {
+  localStorage.setItem(STORAGE_KEYS[listMode], JSON.stringify(lists[listMode]));
+  requestPersistentStorage();
 }
 
-// Translate a key into the current language, falling back to English, then to
-// the raw key so a missing translation is at least visible rather than blank.
-function t(key) {
-  return I18N[lang][key] ?? I18N.en[key] ?? key;
+// Ask the browser not to clear this site's storage when the device runs low on
+// space. The data only lives here, so this matters. Asked once, after the
+// first save, since Firefox shows a prompt for it.
+let persistenceRequested = false;
+function requestPersistentStorage() {
+  if (persistenceRequested || !navigator.storage?.persist) return;
+  persistenceRequested = true;
+  navigator.storage.persisted()
+    .then(already => already || navigator.storage.persist())
+    .catch(() => {});
+}
+
+function newId() {
+  return crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random());
+}
+
+// Custom fields are { kind: "text", label, value: string } or
+// { kind: "toggle", label, value: boolean }. Fields saved before toggles
+// existed have no kind and are text.
+function isToggle(field) {
+  return field.kind === "toggle";
 }
 
 /* ============================== Dates ============================== */
-// Expiry dates are stored as plain "YYYY-MM-DD" strings (no time zone), which
-// keeps them easy to compare as text and immune to time-zone drift. These
-// helpers convert between that string form and JavaScript Date objects.
+// Dates are stored as plain "YYYY-MM-DD" strings (no time zone), which keeps
+// them easy to compare as text and immune to time-zone drift.
 
 // Today at midnight local time — the baseline for "days remaining" maths.
 function todayStart() {
@@ -200,8 +137,7 @@ function todayStart() {
   return d;
 }
 
-// "2026-09-01" -> Date. Built from parts (not new Date(iso)) so it is treated
-// as local midnight rather than UTC.
+// "2026-09-01" -> Date, built from parts so it is local midnight, not UTC.
 function parseISODate(iso) {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d);
@@ -215,30 +151,51 @@ function toISODate(date) {
   return `${y}-${m}-${d}`;
 }
 
-// Return a new Date n days after the given one (used for the 30-day default).
+function todayISO() {
+  return toISODate(todayStart());
+}
+
+// A new Date n days after the given one (used for the 30-day default expiry).
 function plusDays(date, n) {
   const d = new Date(date);
   d.setDate(d.getDate() + n);
   return d;
 }
 
-// Whole days from today until the given expiry (negative once it has passed).
-// 86400000 = milliseconds in a day.
+// Whole days from today until the given date (negative once it has passed).
 function daysLeft(iso) {
   return Math.round((parseISODate(iso) - todayStart()) / 86400000);
 }
 
-// Human-readable expiry date, localised: Arabic uses the "ar" locale, English
-// uses "en-GB" so the day comes before the month (e.g. "1 September 2026").
+// "1 September 2026": en-GB puts the day before the month.
 function formatDate(iso) {
-  const locale = lang === "ar" ? "ar" : "en-GB";
-  return new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", day: "numeric" }).format(parseISODate(iso));
+  const date = parseISODate(iso ?? "");
+  if (Number.isNaN(date.getTime())) return iso ?? "";
+  return new Intl.DateTimeFormat("en-GB", { year: "numeric", month: "long", day: "numeric" }).format(date);
 }
 
-// Classify an account for its status badge: already expired, expiring within a
-// week ("soon"), or active. Drives both the badge colour and the card styling.
-function statusOf(account) {
-  const n = daysLeft(account.expiry);
+// Read a date typed in a CSV: "2026-09-01" (also with / or .), or day-first
+// "01/09/2026" to match how the app displays dates. Returns "YYYY-MM-DD", or
+// null when the text isn't a real date.
+function parseDateInput(text) {
+  const s = (text ?? "").trim();
+  let y, m, d, match;
+  if ((match = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/))) {
+    [y, m, d] = match.slice(1).map(Number);
+  } else if ((match = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/))) {
+    [d, m, y] = match.slice(1).map(Number);
+  } else {
+    return null;
+  }
+  const date = new Date(y, m - 1, d);
+  const real = date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === d;
+  return real ? toISODate(date) : null;
+}
+
+// Classify a subscription for its status badge: already expired, expiring
+// within a week ("soon"), or active.
+function statusOf(subscription) {
+  const n = daysLeft(subscription.expiry);
   if (n < 0) return "expired";
   if (n <= 7) return "soon";
   return "active";
@@ -247,170 +204,200 @@ function statusOf(account) {
 /* ============================== Rendering ============================== */
 
 // Cache references to every element the code touches, looked up once at load.
+const $ = id => document.getElementById(id);
 const els = {
-  cards: document.getElementById("cards"),
-  emptyState: document.getElementById("emptyState"),
-  summary: document.getElementById("summary"),
-  countActive: document.getElementById("countActive"),
-  countExpired: document.getElementById("countExpired"),
-  dialog: document.getElementById("accountDialog"),
-  form: document.getElementById("accountForm"),
-  typeInput: document.getElementById("typeInput"),
-  emailInput: document.getElementById("emailInput"),
-  passwordInput: document.getElementById("passwordInput"),
-  expiryInput: document.getElementById("expiryInput"),
-  customFields: document.getElementById("customFields"),
-  addFieldBtn: document.getElementById("addFieldBtn"),
-  emailError: document.getElementById("emailError"),
-  passwordError: document.getElementById("passwordError"),
-  addBtn: document.getElementById("addBtn"),
-  cancelBtn: document.getElementById("cancelBtn"),
-  closeDialog: document.getElementById("closeDialog"),
-  peekBtn: document.getElementById("peekBtn"),
-  langToggle: document.getElementById("langToggle"),
-  langLabel: document.getElementById("langLabel"),
-  dialogTitle: document.getElementById("dialogTitle"),
-  saveBtn: document.getElementById("saveBtn"),
-  toast: document.getElementById("toast"),
+  tabs: [...document.querySelectorAll(".tab")],
+  addNoun: $("addNoun"),
+  installBtn: $("installBtn"),
+  summary: $("summary"),
+  importBtn: $("importBtn"),
+  exportBtn: $("exportBtn"),
+  importFile: $("importFile"),
+  emptyState: $("emptyState"),
+  emptyTitle: $("emptyTitle"),
+  emptyHint: $("emptyHint"),
+  cards: $("cards"),
+  dialog: $("entryDialog"),
+  form: $("entryForm"),
+  dialogTitle: $("dialogTitle"),
+  serviceField: $("serviceField"),
+  typeInput: $("typeInput"),
+  nameField: $("nameField"),
+  nameInput: $("nameInput"),
+  emailInput: $("emailInput"),
+  emailError: $("emailError"),
+  passwordInput: $("passwordInput"),
+  passwordError: $("passwordError"),
+  peekBtn: $("peekBtn"),
+  expiryField: $("expiryField"),
+  expiryInput: $("expiryInput"),
+  customFields: $("customFields"),
+  addFieldBtn: $("addFieldBtn"),
+  addToggleBtn: $("addToggleBtn"),
+  addBtn: $("addBtn"),
+  cancelBtn: $("cancelBtn"),
+  closeDialog: $("closeDialog"),
+  saveBtn: $("saveBtn"),
+  toast: $("toast"),
 };
 
-// Apply the current language across the whole page: set the document
-// direction (RTL for Arabic), then fill in every element tagged with data-i18n
-// (text) or data-i18n-ph (input placeholder) plus a few aria-labels. Finishes
-// by refreshing the dialog labels and re-rendering the cards in the new language.
-function applyLang() {
-  document.documentElement.lang = lang;
-  document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
-  document.title = t("appTitle");
-
-  document.querySelectorAll("[data-i18n]").forEach(el => {
-    el.textContent = t(el.dataset.i18n);
-  });
-  document.querySelectorAll("[data-i18n-ph]").forEach(el => {
-    el.placeholder = t(el.dataset.i18nPh);
-  });
-
-  els.langLabel.textContent = t("langLabel");
-  els.langToggle.setAttribute("aria-label", t("switchLang"));
-  els.closeDialog.setAttribute("aria-label", t("close"));
-  els.peekBtn.setAttribute("aria-label", t("showPassword"));
-
-  setDialogLabels();
-  render();
+// The open list in display order: subscriptions soonest-to-expire first
+// (string compare works on zero-padded ISO dates), accounts alphabetically.
+function sortedList(listMode = mode) {
+  const list = [...lists[listMode]];
+  if (listMode === "subscriptions") return list.sort((a, b) => a.expiry.localeCompare(b.expiry));
+  return list.sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { sensitivity: "base" }));
 }
 
-// The dialog's title and primary button change wording depending on whether we
-// are adding a new account or editing an existing one (editingId is set).
-function setDialogLabels() {
-  els.dialogTitle.textContent = editingId ? t("editTitle") : t("formTitle");
-  els.saveBtn.textContent = editingId ? t("saveEdit") : t("save");
+// An account's card title: its name, or its email when it has no name.
+function titleOf(account) {
+  return account.name || account.email;
 }
 
-// Redraw the whole list from the accounts array. Cheap here because the list is
-// small, and it keeps the screen a simple reflection of the data.
+// Redraw the page from the data. Cheap here because the lists are small, and
+// it keeps the screen a simple reflection of the data.
 function render() {
-  const hasAccounts = accounts.length > 0;
-  els.emptyState.hidden = hasAccounts;   // show the empty-state prompt only when there are no accounts
-  els.summary.hidden = !hasAccounts;
+  const list = lists[mode];
+  const words = MODES[mode];
 
-  // Update the "N active · M expired" counter above the grid.
-  if (hasAccounts) {
-    const expired = accounts.filter(a => statusOf(a) === "expired").length;
-    els.countActive.textContent = accounts.length - expired;
-    els.countExpired.textContent = expired;
+  // Tabs: mark the open one and show how many entries each list holds.
+  for (const tab of els.tabs) {
+    tab.setAttribute("aria-pressed", String(tab.dataset.mode === mode));
+    tab.querySelector(".tab-count").textContent = lists[tab.dataset.mode].length;
   }
 
-  // Rebuild the cards, soonest-to-expire first (string compare works because
-  // the dates are zero-padded ISO strings).
-  els.cards.innerHTML = "";
-  const sorted = [...accounts].sort((a, b) => a.expiry.localeCompare(b.expiry));
+  els.addNoun.textContent = ` ${words.noun}`;
+  els.addBtn.setAttribute("aria-label", `Add ${words.noun.toLowerCase()}`);
+  els.emptyTitle.textContent = words.emptyTitle;
+  els.emptyHint.textContent = words.emptyHint;
+  els.emptyState.hidden = list.length > 0;
+  els.exportBtn.disabled = list.length === 0;
+  els.summary.textContent = summaryText();
 
-  for (const account of sorted) {
-    els.cards.appendChild(buildCard(account));
+  els.cards.innerHTML = "";
+  for (const entry of sortedList()) {
+    els.cards.appendChild(buildCard(entry));
   }
 }
 
-// Build one account card element. The account id is stored on the element's
-// dataset so the single click handler on the grid can find which account a
-// clicked button belongs to (event delegation).
-function buildCard(account) {
-  const status = statusOf(account);
-  const left = daysLeft(account.expiry);
-  const service = SERVICES[account.type] ?? { name: account.type };
+// "3 active · 1 expired" for subscriptions, "5 accounts" for accounts.
+function summaryText() {
+  const list = lists[mode];
+  if (list.length === 0) return "";
+  if (mode === "accounts") return list.length === 1 ? "1 account" : `${list.length} accounts`;
+  const expired = list.filter(s => statusOf(s) === "expired").length;
+  return `${list.length - expired} active · ${expired} expired`;
+}
 
+// Build one card. The entry id is stored on the element so the single click
+// handler on the grid can tell which entry a clicked button belongs to.
+function buildCard(entry) {
   const card = document.createElement("article");
-  card.className = "card" + (status === "expired" ? " expired" : "");
-  card.dataset.id = account.id;
+  card.className = "card";
+  card.dataset.id = entry.id;
 
-  // Badge wording: expired, "expires soon · N days left", or active.
-  const badgeText =
-    status === "expired" ? t("expired")
-    : status === "soon" ? `${t("expiringSoon")} · ${t("daysLeft")(left)}`
-    : t("active");
-
-  const isRevealed = revealed.has(account.id); // is this card's password currently shown?
-
-  // Rows for any custom fields the user added. The "auto" class lets each
-  // value pick its own direction, so an Arabic value reads RTL and an English
-  // one LTR regardless of the interface language.
-  const customRows = (account.fields ?? []).map((f, i) => `
-      <div class="row">
-        ${ICONS.field}
-        <div class="row-body">
-          <p class="row-label auto">${escapeHTML(f.label)}</p>
-          <p class="row-value auto">${escapeHTML(f.value)}</p>
-        </div>
-        <button class="icon-btn" data-action="copy-field" data-index="${i}" aria-label="${t("copyField")}">${ICONS.copy}</button>
-      </div>`).join("");
-
-  // The card markup: header (logo + name + badge), then rows for email,
-  // password and expiry (plus any custom rows), then the Edit / Delete footer.
-  // Every value that comes from the user is run through escapeHTML first.
-  // data-action on the buttons is what the grid's click handler dispatches on.
-  card.innerHTML = `
-    <div class="card-head">
-      <div class="service-logo ${account.type}">${SERVICE_ICONS[account.type] ?? ICONS.tag}</div>
+  // The header and any extra rows depend on the list.
+  let head;
+  let extraRows = "";
+  if (mode === "subscriptions") {
+    const status = statusOf(entry);
+    if (status === "expired") card.classList.add("expired");
+    const service = SERVICES[entry.type] ?? { name: entry.type };
+    const left = daysLeft(entry.expiry);
+    const badgeText =
+      status === "expired" ? "Expired"
+      : status === "soon" ? `Expires soon · ${left === 1 ? "1 day" : `${left} days`} left`
+      : "Active";
+    head = `
+      <div class="service-logo ${escapeHTML(entry.type)}">${SERVICE_ICONS[entry.type] ?? ICONS.tag}</div>
       <div class="card-title">
         <h3>${escapeHTML(service.name)}</h3>
         <span class="badge ${status}">${badgeText}</span>
-      </div>
-    </div>
+      </div>`;
+    extraRows = `
+      <div class="row">
+        ${ICONS.calendar}
+        <div class="row-body">
+          <p class="row-label">Expires on</p>
+          <p class="row-value">${escapeHTML(formatDate(entry.expiry))}</p>
+        </div>
+      </div>`;
+  } else {
+    const title = titleOf(entry);
+    head = `
+      <div class="avatar" style="--hue: ${hueOf(title)}" aria-hidden="true">${escapeHTML(initialOf(title))}</div>
+      <div class="card-title">
+        <h3>${escapeHTML(title)}</h3>
+        ${entry.createdAt ? `<p class="card-sub">Added ${escapeHTML(formatDate(entry.createdAt))}</p>` : ""}
+      </div>`;
+  }
+
+  const isRevealed = revealed.has(entry.id);
+
+  // Rows for the custom fields: text fields can be copied; toggles are
+  // switches that can be flipped right on the card.
+  const customRows = (entry.fields ?? []).map((f, i) => isToggle(f) ? `
+      <div class="row">
+        ${ICONS.toggle}
+        <div class="row-body">
+          <p class="row-value">${escapeHTML(f.label)}</p>
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked="${f.value === true}" aria-label="${escapeHTML(f.label)}" data-action="toggle-field" data-index="${i}"></button>
+      </div>` : `
+      <div class="row">
+        ${ICONS.field}
+        <div class="row-body">
+          <p class="row-label">${escapeHTML(f.label)}</p>
+          <p class="row-value">${escapeHTML(f.value)}</p>
+        </div>
+        <button type="button" class="icon-btn" data-action="copy-field" data-index="${i}" aria-label="Copy ${escapeHTML(f.label)}">${ICONS.copy}</button>
+      </div>`).join("");
+
+  // Every value that comes from the user is run through escapeHTML first.
+  // data-action on the buttons is what the grid's click handler dispatches on.
+  card.innerHTML = `
+    <div class="card-head">${head}</div>
     <div class="card-rows">
       <div class="row">
         ${ICONS.mail}
         <div class="row-body">
-          <p class="row-label">${t("emailRow")}</p>
-          <p class="row-value ltr">${escapeHTML(account.email)}</p>
+          <p class="row-label">Email</p>
+          <p class="row-value">${escapeHTML(entry.email)}</p>
         </div>
-        <button class="icon-btn" data-action="copy-email" aria-label="${t("copyEmail")}">${ICONS.copy}</button>
+        <button type="button" class="icon-btn" data-action="copy-email" aria-label="Copy email">${ICONS.copy}</button>
       </div>
       <div class="row">
         ${ICONS.key}
         <div class="row-body">
-          <p class="row-label">${t("passwordRow")}</p>
-          <p class="row-value ltr">${isRevealed ? escapeHTML(account.password) : "••••••••"}</p>
+          <p class="row-label">Password</p>
+          <p class="row-value">${isRevealed ? escapeHTML(entry.password) : "••••••••"}</p>
         </div>
-        <button class="icon-btn" data-action="toggle-password" aria-label="${isRevealed ? t("hidePassword") : t("showPassword")}">${isRevealed ? ICONS.eyeClosed : ICONS.eyeOpen}</button>
-        <button class="icon-btn" data-action="copy-password" aria-label="${t("copyPassword")}">${ICONS.copy}</button>
-      </div>
-      <div class="row">
-        ${ICONS.calendar}
-        <div class="row-body">
-          <p class="row-label">${t("expiryRow")}</p>
-          <p class="row-value">${formatDate(account.expiry)}</p>
-        </div>
-      </div>${customRows}
+        <button type="button" class="icon-btn" data-action="toggle-password" aria-label="${isRevealed ? "Hide password" : "Show password"}">${isRevealed ? ICONS.eyeClosed : ICONS.eyeOpen}</button>
+        <button type="button" class="icon-btn" data-action="copy-password" aria-label="Copy password">${ICONS.copy}</button>
+      </div>${extraRows}${customRows}
     </div>
     <div class="card-foot">
-      <button class="edit-btn" data-action="edit">${ICONS.edit}<span>${t("edit")}</span></button>
-      <button class="delete-btn" data-action="delete">${ICONS.trash}<span>${t("delete")}</span></button>
+      <button type="button" class="edit-btn" data-action="edit">${ICONS.edit}<span>Edit</span></button>
+      <button type="button" class="delete-btn" data-action="delete">${ICONS.trash}<span>Delete</span></button>
     </div>
   `;
   return card;
 }
 
-// Escape user text before it goes into innerHTML so an email/password/field
-// value containing < & " can never break the markup or inject HTML.
+// First letter of an account's title, for its avatar.
+function initialOf(title) {
+  return ([...title.trim()][0] ?? "?").toUpperCase();
+}
+
+// A stable colour per title, so the same account always gets the same avatar.
+function hueOf(title) {
+  let hash = 0;
+  for (const ch of title.toLowerCase()) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  return hash % 360;
+}
+
+// Escape user text before it goes into innerHTML so a value containing
+// < & " can never break the markup or inject HTML.
 function escapeHTML(str) {
   return String(str)
     .replaceAll("&", "&amp;")
@@ -421,66 +408,84 @@ function escapeHTML(str) {
 
 /* ============================== Toast ============================== */
 
-// Show a short confirmation message at the bottom of the screen (e.g.
-// "Copied", "Account saved"), auto-hiding after 2 seconds. A single shared
-// timer means a new toast resets the countdown instead of stacking.
+// Show a short message at the bottom of the screen. A single shared timer
+// means a new toast resets the countdown instead of stacking.
 let toastTimer;
-function showToast(message) {
+function showToast(message, ms = 2000) {
   els.toast.textContent = message;
   els.toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2000);
+  toastTimer = setTimeout(() => { els.toast.hidden = true; }, ms);
+}
+
+/* ============================== Tabs ============================== */
+
+function setMode(next) {
+  mode = next;
+  localStorage.setItem(TAB_KEY, mode);
+  render();
+}
+
+for (const tab of els.tabs) {
+  tab.addEventListener("click", () => setMode(tab.dataset.mode));
 }
 
 /* ============================== Card actions ============================== */
 
-// One click handler for the whole grid (event delegation). It figures out
-// which button was clicked via its data-action and which account it belongs to
-// via the card's data-id, then runs the matching action.
+// One click handler for the whole grid (event delegation): data-action says
+// what to do, and the card's data-id says which entry.
 els.cards.addEventListener("click", async e => {
   const btn = e.target.closest("[data-action]");
   if (!btn) return;
   const card = btn.closest(".card");
-  const account = accounts.find(a => a.id === card.dataset.id);
-  if (!account) return;
+  const entry = lists[mode].find(a => a.id === card.dataset.id);
+  if (!entry) return;
 
   switch (btn.dataset.action) {
     case "copy-email":
-      await copyText(account.email);
+      await copyText(entry.email);
       break;
     case "copy-password":
-      await copyText(account.password);
+      await copyText(entry.password);
       break;
     case "copy-field": {
-      const field = account.fields?.[Number(btn.dataset.index)];
+      const field = entry.fields?.[Number(btn.dataset.index)];
       if (field) await copyText(field.value);
       break;
     }
+    case "toggle-field": {
+      // Flip the toggle and save straight away. The switch is updated in place
+      // (no re-render) so keyboard focus stays on it.
+      const field = entry.fields?.[Number(btn.dataset.index)];
+      if (!field) break;
+      field.value = field.value !== true;
+      btn.setAttribute("aria-checked", String(field.value));
+      saveList();
+      break;
+    }
     case "toggle-password":
-      // Flip this card between masked (••••) and revealed, then redraw.
-      revealed.has(account.id) ? revealed.delete(account.id) : revealed.add(account.id);
+      revealed.has(entry.id) ? revealed.delete(entry.id) : revealed.add(entry.id);
       render();
       break;
     case "edit":
-      openDialogForEdit(account);
+      openDialog(entry);
       break;
     case "delete":
       // Two-step delete to prevent accidents: the first click turns the button
       // into a red "Confirm?"; a second click within 2.5s actually deletes.
-      // If the second click never comes, the button reverts to "Delete".
       if (btn.classList.contains("confirm")) {
-        accounts = accounts.filter(a => a.id !== account.id);
-        revealed.delete(account.id);
-        saveAccounts();
+        lists[mode] = lists[mode].filter(a => a.id !== entry.id);
+        revealed.delete(entry.id);
+        saveList();
         render();
-        showToast(t("deleted"));
+        showToast(`${MODES[mode].noun} deleted`);
       } else {
         btn.classList.add("confirm");
-        btn.querySelector("span").textContent = t("confirmDelete");
+        btn.querySelector("span").textContent = "Confirm?";
         setTimeout(() => {
-          if (document.body.contains(btn)) {   // guard: the card may have been re-rendered away
+          if (document.body.contains(btn)) { // the card may have been re-rendered away
             btn.classList.remove("confirm");
-            btn.querySelector("span").textContent = t("delete");
+            btn.querySelector("span").textContent = "Delete";
           }
         }, 2500);
       }
@@ -488,9 +493,9 @@ els.cards.addEventListener("click", async e => {
   }
 });
 
-// Copy text to the clipboard. Uses the modern Clipboard API, with a hidden
-// textarea + execCommand fallback for older browsers or non-secure contexts
-// (e.g. opening the file directly with file://). Either way, confirm with a toast.
+// Copy text to the clipboard. Uses the Clipboard API, with a hidden textarea
+// fallback for older browsers or non-secure contexts (e.g. opening the file
+// directly with file://).
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
@@ -504,13 +509,12 @@ async function copyText(text) {
     document.execCommand("copy");
     ta.remove();
   }
-  showToast(t("copied"));
+  showToast("Copied to clipboard");
 }
 
 /* ============================== Dialog / form ============================== */
 
-// Clear the dialog back to a blank slate: reset the inputs, remove any custom
-// field rows, hide previous validation errors, and re-mask the password.
+// Clear the dialog back to a blank slate.
 function resetForm() {
   els.form.reset();
   els.customFields.innerHTML = "";
@@ -521,61 +525,92 @@ function resetForm() {
   setPasswordVisible(false);
 }
 
-// "Add Account" button: open the dialog in add mode (editingId cleared). The
-// date picker's min is today so a new account can't be given a past expiry.
-els.addBtn.addEventListener("click", () => {
-  editingId = null;
+// Open the dialog for the open list: empty to add, or pre-filled to edit
+// `entry`. Only the inputs that belong to the open list are shown.
+function openDialog(entry = null) {
+  editingId = entry?.id ?? null;
   resetForm();
-  els.expiryInput.min = toISODate(todayStart());
-  setDialogLabels();
-  els.dialog.showModal();
-});
 
-// "Edit" button: open the same dialog in edit mode, pre-filled with the
-// account's saved values. Saving later updates this account in place rather
-// than creating a new one (see the submit handler's editingId branch).
-function openDialogForEdit(account) {
-  editingId = account.id;
-  resetForm();
-  // An existing account may already be past its expiry, so don't clamp the
-  // date picker's minimum above the value we're about to put in it.
-  const todayISO = toISODate(todayStart());
-  els.expiryInput.min = account.expiry < todayISO ? account.expiry : todayISO;
-  els.typeInput.value = account.type;
-  els.emailInput.value = account.email;
-  els.passwordInput.value = account.password;
-  els.expiryInput.value = account.expiry;
-  // Recreate a row for each saved custom field (don't steal focus while doing so).
-  (account.fields ?? []).forEach(f => addCustomFieldRow(f.label, f.value, false));
-  setDialogLabels();
+  const isSub = mode === "subscriptions";
+  const noun = MODES[mode].noun;
+  els.serviceField.hidden = !isSub;
+  els.expiryField.hidden = !isSub;
+  els.nameField.hidden = isSub;
+  els.dialogTitle.textContent = `${entry ? "Edit" : "New"} ${noun}`;
+  els.saveBtn.textContent = entry ? "Save changes" : `Save ${noun}`;
+
+  // The date picker's minimum is today, unless the subscription being edited
+  // already expired (don't clamp above the value we're about to put in it).
+  const today = todayISO();
+  els.expiryInput.min = entry?.expiry && entry.expiry < today ? entry.expiry : today;
+
+  if (entry) {
+    if (isSub) {
+      els.typeInput.value = entry.type;
+      els.expiryInput.value = entry.expiry;
+    } else {
+      els.nameInput.value = entry.name ?? "";
+    }
+    els.emailInput.value = entry.email;
+    els.passwordInput.value = entry.password;
+    (entry.fields ?? []).forEach(f => addCustomRow(f, false));
+  }
   els.dialog.showModal();
 }
 
-// Append one custom field (name + value) row to the form. Called empty by the
-// "Add field" button, or pre-filled when editing. dir="auto" lets each input
-// align to whatever the user types (Arabic RTL, English LTR).
-function addCustomFieldRow(label = "", value = "", focus = true) {
+els.addBtn.addEventListener("click", () => openDialog());
+
+// Append one custom field row to the form: a name + value for a text field,
+// or a name + switch for a toggle.
+function addCustomRow(field, focus = true) {
+  const toggle = isToggle(field);
   const row = document.createElement("div");
   row.className = "custom-row";
-  row.innerHTML = `
-    <input class="cf-name" type="text" dir="auto" autocomplete="off" data-i18n-ph="fieldNamePh" placeholder="${t("fieldNamePh")}">
-    <input class="cf-value" type="text" dir="auto" autocomplete="off" data-i18n-ph="fieldValuePh" placeholder="${t("fieldValuePh")}">
-    <button type="button" class="icon-btn cf-remove" aria-label="${t("removeField")}">${ICONS.x}</button>
+  row.dataset.kind = toggle ? "toggle" : "text";
+  row.innerHTML = toggle ? `
+    <input class="cf-name" type="text" autocomplete="off" placeholder="Toggle name" aria-label="Toggle name">
+    <button type="button" class="switch cf-switch" role="switch" aria-checked="false" aria-label="On or off"></button>
+    <button type="button" class="icon-btn cf-remove" aria-label="Remove toggle">${ICONS.x}</button>
+  ` : `
+    <input class="cf-name" type="text" autocomplete="off" placeholder="Name" aria-label="Field name">
+    <input class="cf-value" type="text" autocomplete="off" placeholder="Value" aria-label="Field value">
+    <button type="button" class="icon-btn cf-remove" aria-label="Remove field">${ICONS.x}</button>
   `;
   els.customFields.appendChild(row);
-  row.querySelector(".cf-name").value = label;
-  row.querySelector(".cf-value").value = value;
+  row.querySelector(".cf-name").value = field.label ?? "";
+  if (toggle) row.querySelector(".cf-switch").setAttribute("aria-checked", String(field.value === true));
+  else row.querySelector(".cf-value").value = field.value ?? "";
   if (focus) row.querySelector(".cf-name").focus();
 }
 
-els.addFieldBtn.addEventListener("click", () => addCustomFieldRow());
+els.addFieldBtn.addEventListener("click", () => addCustomRow({ kind: "text" }));
+els.addToggleBtn.addEventListener("click", () => addCustomRow({ kind: "toggle", value: false }));
 
-// Remove a custom field row when its "×" button is clicked (delegated, since
-// rows are added and removed dynamically).
+// Remove a row, or flip a toggle row's switch (delegated, since rows are added
+// and removed dynamically).
 els.customFields.addEventListener("click", e => {
   const remove = e.target.closest(".cf-remove");
-  if (remove) remove.closest(".custom-row").remove();
+  if (remove) {
+    remove.closest(".custom-row").remove();
+    return;
+  }
+  const sw = e.target.closest(".cf-switch");
+  if (sw) sw.setAttribute("aria-checked", String(sw.getAttribute("aria-checked") !== "true"));
 });
+
+// Collect the custom fields from the form. A text field needs a name and a
+// value; a toggle only needs a name. Incomplete rows are dropped.
+function readCustomRows() {
+  return [...els.customFields.querySelectorAll(".custom-row")]
+    .map(row => {
+      const label = row.querySelector(".cf-name").value.trim();
+      if (row.dataset.kind === "toggle") {
+        return { kind: "toggle", label, value: row.querySelector(".cf-switch").getAttribute("aria-checked") === "true" };
+      }
+      return { kind: "text", label, value: row.querySelector(".cf-value").value.trim() };
+    })
+    .filter(f => f.label && (isToggle(f) || f.value));
+}
 
 // Ways to close the dialog: Cancel, the × in the header, or clicking the dark
 // backdrop outside the form.
@@ -585,37 +620,30 @@ els.dialog.addEventListener("click", e => {
   if (e.target === els.dialog) els.dialog.close();
 });
 
-// Whenever the dialog closes (including via the Esc key), leave edit mode so
-// the next open starts clean.
+// Whenever the dialog closes (including via Esc), leave edit mode.
 els.dialog.addEventListener("close", () => { editingId = null; });
 
-// Toggle the password field between hidden and visible, swapping the eye icon
-// and its accessible label to match.
+// Toggle the password input between hidden and visible.
 function setPasswordVisible(visible) {
   els.passwordInput.type = visible ? "text" : "password";
   els.peekBtn.querySelector(".eye-open").hidden = visible;
   els.peekBtn.querySelector(".eye-closed").hidden = !visible;
-  els.peekBtn.setAttribute("aria-label", visible ? t("hidePassword") : t("showPassword"));
+  els.peekBtn.setAttribute("aria-label", visible ? "Hide password" : "Show password");
 }
 
 els.peekBtn.addEventListener("click", () => {
   setPasswordVisible(els.passwordInput.type === "password");
 });
 
-// Save handler for both adding and editing. Validates, gathers the values
-// (including custom fields), then either updates the existing account or
-// pushes a new one.
+// Save handler for both adding and editing, in either list.
 els.form.addEventListener("submit", e => {
-  e.preventDefault(); // the form uses method="dialog"; we handle saving ourselves
+  e.preventDefault(); // the form uses method="dialog"; saving is handled here
 
   const email = els.emailInput.value.trim();
   const password = els.passwordInput.value;
-
-  // Email must look like an address; password just has to be non-empty.
-  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const emailOk = EMAIL_RE.test(email);
   const passwordOk = password.length > 0;
 
-  // Mark invalid fields and show/hide their error messages.
   els.emailInput.classList.toggle("invalid", !emailOk);
   els.emailError.hidden = emailOk;
   els.passwordInput.classList.toggle("invalid", !passwordOk);
@@ -624,62 +652,338 @@ els.form.addEventListener("submit", e => {
   if (!emailOk) { els.emailInput.focus(); return; }
   if (!passwordOk) { els.passwordInput.focus(); return; }
 
-  // If no date was chosen, default the expiry to 30 days from today.
-  const expiry = els.expiryInput.value || toISODate(plusDays(todayStart(), 30));
+  const fields = readCustomRows();
+  const values = mode === "subscriptions"
+    ? {
+        type: els.typeInput.value,
+        email,
+        password,
+        // No date chosen: default to 30 days from today.
+        expiry: els.expiryInput.value || toISODate(plusDays(todayStart(), 30)),
+        fields,
+      }
+    : { name: els.nameInput.value.trim(), email, password, fields };
 
-  // Collect the custom fields, keeping only rows where both name and value
-  // were filled in (half-empty rows are ignored).
-  const fields = [...els.customFields.querySelectorAll(".custom-row")]
-    .map(row => ({
-      label: row.querySelector(".cf-name").value.trim(),
-      value: row.querySelector(".cf-value").value.trim(),
-    }))
-    .filter(f => f.label && f.value);
+  // Edit updates the entry in place, keeping its id and createdAt. (If it was
+  // deleted in another tab meanwhile, it is added back as a new entry.)
+  const existing = editingId && lists[mode].find(a => a.id === editingId);
+  if (existing) Object.assign(existing, values);
+  else lists[mode].push({ id: newId(), ...values, createdAt: todayISO() });
 
-  if (editingId) {
-    // Edit mode: update the existing account in place, preserving its id and
-    // createdAt (we only touch the editable fields).
-    const account = accounts.find(a => a.id === editingId);
-    if (account) {
-      account.type = els.typeInput.value;
-      account.email = email;
-      account.password = password;
-      account.expiry = expiry;
-      account.fields = fields;
-    }
-  } else {
-    // Add mode: create a brand-new account with a unique id and creation date.
-    accounts.push({
-      id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
-      type: els.typeInput.value,
-      email,
-      password,
-      expiry,
-      fields,
-      createdAt: toISODate(todayStart()),
-    });
-  }
-
-  const wasEditing = editingId !== null;
-  editingId = null;
-  saveAccounts();
+  saveList();
   els.dialog.close();
   render();
-  showToast(t(wasEditing ? "updated" : "saved"));
+  showToast(existing ? `${MODES[mode].noun} updated` : `${MODES[mode].noun} saved`);
 });
 
-/* ============================== Language toggle ============================== */
+/* ============================== CSV export ============================== */
+// Columns: the built-in ones, then one column per custom field, named
+// "field: <name>" or "toggle: <name>". Toggles are written as yes / no.
+// An entry with two fields of the same name gets two columns of that name.
 
-// The globe button flips between English and Arabic, remembers the choice in
-// localStorage, and re-applies the language across the page.
-els.langToggle.addEventListener("click", () => {
-  lang = lang === "en" ? "ar" : "en";
-  localStorage.setItem(LANG_KEY, lang);
-  applyLang();
+const CORE_COLUMNS = {
+  subscriptions: ["service", "email", "password", "expiry", "added"],
+  accounts: ["name", "email", "password", "added"],
+};
+
+function exportCSV() {
+  const list = sortedList();
+  if (list.length === 0) return;
+
+  // Work out the custom columns, in order of first appearance, and how many
+  // columns each field name needs.
+  const columnKey = f => `${isToggle(f) ? "toggle" : "field"}: ${f.label}`;
+  const slots = new Map(); // column name -> number of columns
+  for (const entry of list) {
+    const seen = new Map();
+    for (const f of entry.fields ?? []) {
+      const key = columnKey(f);
+      seen.set(key, (seen.get(key) ?? 0) + 1);
+      slots.set(key, Math.max(slots.get(key) ?? 0, seen.get(key)));
+    }
+  }
+
+  const header = [...CORE_COLUMNS[mode]];
+  for (const [key, count] of slots) {
+    for (let i = 0; i < count; i++) header.push(key);
+  }
+
+  const rows = list.map(entry => {
+    const row = mode === "subscriptions"
+      ? [SERVICES[entry.type]?.name ?? entry.type, entry.email, entry.password, entry.expiry, entry.createdAt ?? ""]
+      : [entry.name ?? "", entry.email, entry.password, entry.createdAt ?? ""];
+    for (const [key, count] of slots) {
+      const values = (entry.fields ?? [])
+        .filter(f => columnKey(f) === key)
+        .map(f => (isToggle(f) ? (f.value ? "yes" : "no") : f.value));
+      for (let i = 0; i < count; i++) row.push(values[i] ?? "");
+    }
+    return row;
+  });
+
+  downloadFile(`${mode}-${todayISO()}.csv`, toCSV([header, ...rows]));
+  showToast(`Exported ${list.length} ${list.length === 1 ? MODES[mode].noun.toLowerCase() : MODES[mode].plural}`);
+}
+
+// Rows of strings -> CSV text. Cells holding a comma, quote, line break or
+// edge space are quoted. The leading BOM makes Excel read the file as UTF-8.
+function toCSV(rows) {
+  const cell = value => {
+    const s = String(value ?? "");
+    return /[",\r\n]|^\s|\s$/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+  };
+  return "﻿" + rows.map(row => row.map(cell).join(",")).join("\r\n") + "\r\n";
+}
+
+function downloadFile(filename, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+els.exportBtn.addEventListener("click", exportCSV);
+
+/* ============================== CSV import ============================== */
+// Reads a CSV (such as one exported above) into the list it belongs to: a file
+// with a service or expiry column goes to Subscriptions, anything else to
+// Accounts. Rows matching an existing entry (same service and email, or same
+// name and email) replace it, after confirming; the rest are added. Rows
+// without a valid email and password, an unknown service, or an unreadable
+// expiry date are skipped. Unrecognised columns become text fields.
+
+// Header names accepted for each built-in column (compared lowercase).
+const HEADER_ALIASES = {
+  service: ["service", "type"],
+  name: ["name", "title", "site", "website", "app"],
+  email: ["email", "e-mail", "email address", "username", "login"],
+  password: ["password", "pass"],
+  expiry: ["expiry", "expires", "expires on", "expiry date", "expiration", "expiration date"],
+  added: ["added", "added on", "created", "created at", "date added"],
+};
+
+const TOGGLE_ON = ["yes", "y", "true", "on", "1", "x", "✓", "✔"];
+const TOGGLE_OFF = ["no", "n", "false", "off", "0"];
+
+// CSV text -> rows of strings. Handles quoted cells (with commas, quotes and
+// line breaks inside), CRLF or LF line endings, and a leading BOM. Excel in
+// some regions saves with semicolons, so the separator is whichever of , and ;
+// the header line uses more.
+function parseCSV(text) {
+  text = text.replace(/^﻿/, "");
+  const headerLine = text.split(/\r?\n/, 1)[0];
+  const sep = headerLine.split(";").length > headerLine.split(",").length ? ";" : ",";
+
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch !== '"') cell += ch;
+      else if (text[i + 1] === '"') { cell += '"'; i++; }
+      else quoted = false;
+    } else if (ch === '"' && cell === "") {
+      quoted = true;
+    } else if (ch === sep) {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell !== "" || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+// Work out what a header cell means: a built-in column, a custom field
+// ("field: PIN" / "toggle: 2FA", or any other name), or nothing (blank).
+function classifyHeader(raw) {
+  const header = raw.trim();
+  const custom = header.match(/^(field|toggle)\s*:\s*(.+)$/i);
+  if (custom) return { role: "custom", kind: custom[1].toLowerCase() === "toggle" ? "toggle" : "text", label: custom[2].trim() };
+  const lower = header.toLowerCase();
+  for (const [role, names] of Object.entries(HEADER_ALIASES)) {
+    if (names.includes(lower)) return { role, header };
+  }
+  return header ? { role: "custom", kind: "text", label: header } : { role: "ignore" };
+}
+
+// The key that says two entries are the same one.
+function matchKey(listMode, entry) {
+  const email = entry.email.toLowerCase();
+  return listMode === "subscriptions" ? `${entry.type}|${email}` : `${(entry.name ?? "").toLowerCase()}|${email}`;
+}
+
+// "ChatGPT", "chatgpt", "Shahid VIP"… -> the service key, or null.
+function serviceKey(text) {
+  const s = (text ?? "").trim().toLowerCase();
+  return Object.keys(SERVICES).find(key => key === s || SERVICES[key].name.toLowerCase() === s) ?? null;
+}
+
+// One CSV row -> an entry for `target` (without an id), or null to skip it.
+function rowToEntry(cells, columns, target) {
+  const core = {};
+  const fields = [];
+  columns.forEach((col, i) => {
+    const cell = cells[i] ?? "";
+    // A "name" column in a subscriptions file has no built-in home, so it is
+    // kept as a text field.
+    if (col.role === "name" && target === "subscriptions") col = { role: "custom", kind: "text", label: col.header };
+    if (col.role === "custom") {
+      const value = cell.trim();
+      if (!value) return;
+      if (col.kind === "toggle") {
+        const lower = value.toLowerCase();
+        if (TOGGLE_ON.includes(lower)) fields.push({ kind: "toggle", label: col.label, value: true });
+        else if (TOGGLE_OFF.includes(lower)) fields.push({ kind: "toggle", label: col.label, value: false });
+      } else {
+        fields.push({ kind: "text", label: col.label, value });
+      }
+    } else if (col.role !== "ignore" && !(col.role in core)) {
+      core[col.role] = cell; // the first column of each kind wins
+    }
+  });
+
+  const email = (core.email ?? "").trim();
+  const password = core.password ?? ""; // not trimmed: spaces can be part of a password
+  if (!EMAIL_RE.test(email) || !password) return null;
+
+  const entry = { email, password, fields };
+  const added = parseDateInput(core.added);
+  if (added) entry.createdAt = added;
+
+  if (target === "subscriptions") {
+    entry.type = serviceKey(core.service);
+    entry.expiry = core.expiry?.trim() ? parseDateInput(core.expiry) : toISODate(plusDays(todayStart(), 30));
+    if (!entry.type || !entry.expiry) return null;
+  } else {
+    entry.name = (core.name ?? "").trim();
+  }
+  return entry;
+}
+
+function importCSV(text) {
+  const rows = parseCSV(text).filter(row => row.some(cell => cell.trim() !== ""));
+  if (rows.length < 2) {
+    showToast("No entries found in that file", 3500);
+    return;
+  }
+
+  const columns = rows[0].map(classifyHeader);
+  const hasColumn = role => columns.some(col => col.role === role);
+  if (!hasColumn("email") || !hasColumn("password")) {
+    showToast("The file needs an email column and a password column", 4000);
+    return;
+  }
+  const target = hasColumn("service") || hasColumn("expiry") ? "subscriptions" : "accounts";
+  const words = MODES[target];
+
+  // Read every row; a later row for the same entry wins over an earlier one.
+  const incoming = new Map();
+  let skipped = 0;
+  for (const cells of rows.slice(1)) {
+    const entry = rowToEntry(cells, columns, target);
+    if (entry) incoming.set(matchKey(target, entry), entry);
+    else skipped++;
+  }
+  if (incoming.size === 0) {
+    showToast(`No valid ${words.plural} in that file (${skipped} ${skipped === 1 ? "row" : "rows"} skipped)`, 4000);
+    return;
+  }
+
+  const existing = new Map(lists[target].map(entry => [matchKey(target, entry), entry]));
+  const replacing = [...incoming.keys()].filter(key => existing.has(key)).length;
+  if (replacing > 0) {
+    const same = target === "subscriptions" ? "service and email" : "name and email";
+    const message = `${replacing} of the ${incoming.size} ${words.plural} in this file already exist (same ${same}).\n\n` +
+      "Replace them with the version from the file?";
+    if (!confirm(message)) return;
+  }
+
+  for (const [key, entry] of incoming) {
+    const current = existing.get(key);
+    if (current) Object.assign(current, entry); // keeps its id (and createdAt, unless the file has one)
+    else lists[target].push({ id: newId(), createdAt: todayISO(), ...entry });
+  }
+  saveList(target);
+  setMode(target);
+
+  const parts = [];
+  if (incoming.size - replacing) parts.push(`${incoming.size - replacing} added`);
+  if (replacing) parts.push(`${replacing} updated`);
+  if (skipped) parts.push(`${skipped} skipped`);
+  showToast(`Imported ${words.plural}: ${parts.join(", ")}`, 4000);
+}
+
+els.importBtn.addEventListener("click", () => els.importFile.click());
+els.importFile.addEventListener("change", async () => {
+  const file = els.importFile.files[0];
+  els.importFile.value = ""; // so choosing the same file again still fires "change"
+  if (!file) return;
+  try {
+    importCSV(await file.text());
+  } catch {
+    showToast("Couldn't read that file", 3500);
+  }
+});
+
+/* ============================== Sync between tabs ============================== */
+
+// The installed app and a browser tab share the same storage. When another
+// window saves, reload the lists here so this one doesn't overwrite them with
+// stale data on its next save.
+window.addEventListener("storage", e => {
+  if (e.key !== null && !Object.values(STORAGE_KEYS).includes(e.key)) return;
+  lists.subscriptions = loadList("subscriptions");
+  lists.accounts = loadList("accounts");
+  render();
+});
+
+/* ============================== Install & offline ============================== */
+
+// The service worker caches the app so it opens and works offline.
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  });
+}
+
+// Browsers that support installing (Chrome, Edge, Android) fire
+// beforeinstallprompt; show an Install button for it. Elsewhere use the
+// browser's own "Add to Home Screen" / "Install" menu item.
+let installPrompt = null;
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  installPrompt = e;
+  els.installBtn.hidden = false;
+});
+els.installBtn.addEventListener("click", async () => {
+  if (!installPrompt) return;
+  els.installBtn.hidden = true;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => {});
+  installPrompt = null;
+});
+window.addEventListener("appinstalled", () => {
+  installPrompt = null;
+  els.installBtn.hidden = true;
 });
 
 /* ============================== Init ============================== */
 
-// First paint: apply the saved (or default) language, which also renders the
-// cards. Everything else runs in response to user interaction from here on.
-applyLang();
+render();
